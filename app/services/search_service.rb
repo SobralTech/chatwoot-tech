@@ -38,7 +38,7 @@ class SearchService # rubocop:disable Metrics/ClassLength
   end
 
   def filter_conversations
-    conversations_query = visible_conversations(current_account.conversations.where(inbox_id: accessable_inbox_ids))
+    conversations_query = visible_conversations(accessible_conversations)
                           .not_archived
                           .joins('INNER JOIN contacts ON conversations.contact_id = contacts.id')
                           .where(CONVERSATION_SEARCH_SQL, search: "%#{search_query}%")
@@ -117,12 +117,33 @@ class SearchService # rubocop:disable Metrics/ClassLength
     query = current_account.messages.includes({ sender: { avatar_attachment: :blob } },
                                               { attachments: { file_attachment: :blob } },
                                               { conversation: { contact: { avatar_attachment: :blob } } })
-                           .where('created_at >= ?', search_window_start)
+                           .where('messages.created_at >= ?', search_window_start)
                            .where.not(message_type: :activity)
     query = query.where(inbox_id: accessable_inbox_ids) unless should_skip_inbox_filtering?
+    query = query.where(conversation_id: accessible_conversations.select(:id)) if restricted_conversation_access?
     return query if account_user.administrator?
 
     query.where(conversation_id: visible_message_conversation_ids)
+  end
+
+  def accessible_conversations
+    @accessible_conversations ||= if permission_filter_required?
+                                    Conversations::PermissionFilterService.new(
+                                      current_account.conversations,
+                                      current_user,
+                                      current_account
+                                    ).perform
+                                  else
+                                    current_account.conversations
+                                  end
+  end
+
+  def permission_filter_required?
+    !should_skip_inbox_filtering?
+  end
+
+  def restricted_conversation_access?
+    false
   end
 
   def apply_message_filters(query)

@@ -52,7 +52,7 @@ const isReel = computed(() => {
       <video
         ref="videoPlayer"
         controls
-        class="rounded-lg skip-context-menu"
+        class="rounded-lg skip-context-menu max-h-[min(24rem,40vh)] w-auto"
         :src="videoUrl"
         :class="{
           'max-w-48': isReel,

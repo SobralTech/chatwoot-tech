@@ -45,6 +45,7 @@ class Message < ApplicationRecord
   include MessageFilterHelpers
   include Liquidable
   NUMBER_OF_PERMITTED_ATTACHMENTS = 15
+  BOT_SENDER_TYPES = %w[AgentBot Captain::Assistant].freeze
 
   TEMPLATE_PARAMS_SCHEMA = {
     'type': 'object',
@@ -95,8 +96,8 @@ class Message < ApplicationRecord
   # notifications, broadcast) — the import is fully silent.
   attr_accessor :imported
 
-  enum message_type: { incoming: 0, outgoing: 1, activity: 2, template: 3 }
-  enum content_type: {
+  enum :message_type, { incoming: 0, outgoing: 1, activity: 2, template: 3 }
+  enum :content_type, {
     text: 0,
     input_text: 1,
     input_textarea: 2,
@@ -111,7 +112,7 @@ class Message < ApplicationRecord
     sticker: 11,
     voice_call: 12
   }
-  enum status: { sent: 0, delivered: 1, read: 2, failed: 3 }
+  enum :status, { sent: 0, delivered: 1, read: 2, failed: 3 }
   # [:submitted_email, :items, :submitted_values] : Used for bot message types
   # [:email] : Used by conversation_continuity incoming email messages
   # [:in_reply_to] : Used to reply to a particular tweet in threads
@@ -119,6 +120,7 @@ class Message < ApplicationRecord
   # [:external_created_at] : Can specify if the message was created at a different timestamp externally
   # [:external_error : Can specify if the message creation failed due to an error at external API
   # [:data] : Used for structured content types such as voice_call
+  # [:email_quote_appended] : Set by the email reply box to say whether it appended the earlier thread to the reply
   store :content_attributes, accessors: [:submitted_email, :items, :submitted_values, :email, :in_reply_to, :deleted,
                                          :external_created_at, :story_sender, :story_id, :external_error,
                                          :translations, :translation_failed, :translation_provider, :source_language,
@@ -133,6 +135,9 @@ class Message < ApplicationRecord
   scope :today, -> { where("date_trunc('day', created_at) = ?", Date.current) }
   scope :not_forwarded, -> { where("(messages.content_attributes #>> '{}')::jsonb -> 'forwarded_message_id' IS NULL") }
   scope :voice_calls, -> { where(content_type: :voice_call) }
+  scope :without_missed_call_messages, lambda {
+    where(Arel::Nodes::InfixOperation.new('->>', arel_table[:additional_attributes], Arel::Nodes.build_quoted('missed_call_message')).eq(nil))
+  }
 
   # TODO: Get rid of default scope
   # https://stackoverflow.com/a/1834250/939299
@@ -155,6 +160,8 @@ class Message < ApplicationRecord
   # never-persisted association target left over from the failed create.
   has_one :waha_delivery_attempt, dependent: :destroy_async, autosave: false
 
+  # Channel builders can download attachments after inserting the message. Lock the conversation only when ready to commit.
+  before_commit :set_conversation_activity, on: :create
   after_create_commit :execute_after_create_commit_callbacks
 
   after_update_commit :dispatch_update_event
@@ -177,12 +184,17 @@ class Message < ApplicationRecord
     merge_sender_attributes(data)
   end
 
+  def public_chat_message?
+    !private? && !activity?
+  end
+
   def conversation_push_event_data
     {
       inbox_id: conversation.inbox_id,
       assignee_id: conversation.assignee_id,
-      unread_count: conversation.unread_incoming_messages_count,
+      unread_count: conversation.message_summary.unread_count,
       last_activity_at: conversation.last_activity_at.to_i,
+      last_message_at: conversation.last_message_at&.to_f,
       contact_inbox: { source_id: conversation.contact_inbox.source_id }
     }
   end
@@ -191,6 +203,19 @@ class Message < ApplicationRecord
     data[:sender] = sender.push_event_data if sender && !sender.is_a?(AgentBot)
     data[:sender] = sender.push_event_data(inbox) if sender.is_a?(AgentBot)
     data
+  end
+
+  # The widget learns only that a contact sent the message, not the contact's stored details
+  def widget_sender_data
+    return { type: 'contact' } if sender.is_a?(Contact)
+
+    sender.push_event_data
+  end
+
+  # The widget renders the whole message and forwards it to the host page, so the payload stays whole
+  # and only a contact sender loses its stored details. Pass a built push_event_data to skip building it again.
+  def widget_push_event_data(data = push_event_data)
+    sender.is_a?(Contact) ? data.merge(sender: widget_sender_data) : data
   end
 
   def webhook_push_event_data
@@ -214,7 +239,8 @@ class Message < ApplicationRecord
       message_type: message_type,
       private: private,
       sender: sender.try(:webhook_data),
-      source_id: presented_source_id
+      source_id: presented_source_id,
+      status: status
     }
     data[:attachments] = attachments.map(&:push_event_data) if attachments.present?
     data
@@ -245,8 +271,29 @@ class Message < ApplicationRecord
     true
   end
 
+  # Use elapsed seconds so each configured day is 24 hours, including across daylight saving changes.
+  def csat_survey_expired?
+    input_csat? && Time.current >= created_at + inbox.csat_response_window_days.days.in_seconds
+  end
+
   def forwarded?
     content_attributes['forwarded_message_id'].present?
+  end
+
+  # The email reply box appends the earlier thread after the reply: a "> On <date> <sender> wrote:" header, then only "> " lines.
+  # It sets email_quote_appended to false when it added no thread, so a quote the agent wrote in that shape is kept.
+  # Replies without the key (older ones and API messages) are matched by shape alone.
+  # Customer emails can reply between quoted lines, so they are never matched.
+  def email_quoted_thread
+    return '' unless outgoing? && conversation.inbox.email?
+    return '' if content_attributes['email_quote_appended'] == false
+
+    content.to_s[/^> On [^\n]* wrote:(?:\n>[^\n]*)*\s*\z/].to_s
+  end
+
+  def content_without_email_quoted_thread
+    quoted_thread = email_quoted_thread
+    quoted_thread.blank? ? content : content.delete_suffix(quoted_thread).strip
   end
 
   def auto_reply_email?
@@ -259,7 +306,7 @@ class Message < ApplicationRecord
     return false unless human_response? && !private?
     return false if conversation.first_reply_created_at.present?
     return false if conversation.messages.outgoing
-                                .where.not(sender_type: ['AgentBot', 'Captain::Assistant'])
+                                .where.not(sender_type: BOT_SENDER_TYPES)
                                 .where.not(private: true)
                                 .not_forwarded
                                 .where("(additional_attributes->'campaign_id') is null").count > 1
@@ -366,7 +413,6 @@ class Message < ApplicationRecord
     reopen_conversation
     mark_pending_conversation_as_open_for_human_response
     take_over_bot_pending_conversation
-    set_conversation_activity
     dispatch_create_events
     send_reply
     execute_message_template_hooks
@@ -415,7 +461,7 @@ class Message < ApplicationRecord
 
   def bot_response?
     # Check if this is a response from AgentBot or Captain::Assistant
-    outgoing? && sender_type.in?(['AgentBot', 'Captain::Assistant'])
+    outgoing? && sender_type.in?(BOT_SENDER_TYPES)
   end
 
   def dispatch_create_events
@@ -500,9 +546,7 @@ class Message < ApplicationRecord
   end
 
   def set_conversation_activity
-    # rubocop:disable Rails/SkipsModelValidations
-    conversation.update_columns(last_activity_at: created_at, updated_at: Time.current)
-    # rubocop:enable Rails/SkipsModelValidations
+    conversation.record_message_activity!(self)
   end
 
   def reindex_for_search

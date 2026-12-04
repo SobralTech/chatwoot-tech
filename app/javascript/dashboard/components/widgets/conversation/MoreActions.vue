@@ -34,6 +34,7 @@ const [showEmailActionsModal, toggleEmailModal] = useToggle(false);
 const [showActionsDropdown, toggleDropdown] = useToggle(false);
 
 const currentChat = computed(() => store.getters.getSelectedChat);
+const autoTranslate = computed(() => store.getters.getAutoTranslate);
 
 const isNotificationsMuted = computed(
   () => !!currentChat.value.additional_attributes?.notifications_muted
@@ -120,6 +121,19 @@ const actionMenuSections = computed(() => {
     value: 'send_transcript',
   });
 
+  const { enabled, disabledInConversation, language } = autoTranslate.value;
+  if (enabled) {
+    otherItems.push({
+      icon: 'i-lucide-languages',
+      label: disabledInConversation
+        ? t('CONVERSATION.HEADER.AUTO_TRANSLATE.TURN_ON')
+        : t('CONVERSATION.HEADER.AUTO_TRANSLATE.TURN_OFF'),
+      hint: disabledInConversation ? '' : language,
+      action: 'auto_translate',
+      value: 'auto_translate',
+    });
+  }
+
   return [{ items: statusItems }, { items: otherItems }];
 });
 
@@ -134,6 +148,23 @@ const toggleNotificationsMute = () => {
       ? t('CONVERSATION.CARD_CONTEXT_MENU.UNMUTE_NOTIFICATIONS_SUCCESS')
       : t('CONVERSATION.CARD_CONTEXT_MENU.MUTE_NOTIFICATIONS_SUCCESS')
   );
+};
+
+const toggleAutoTranslate = async () => {
+  const disabled = !autoTranslate.value.disabledInConversation;
+  try {
+    await store.dispatch('setConversationAutoTranslate', {
+      conversationId: currentChat.value.id,
+      disabled,
+    });
+    useAlert(
+      disabled
+        ? t('CONVERSATION.HEADER.AUTO_TRANSLATE.TURNED_OFF')
+        : t('CONVERSATION.HEADER.AUTO_TRANSLATE.TURNED_ON')
+    );
+  } catch {
+    useAlert(t('CONVERSATION.HEADER.AUTO_TRANSLATE.UPDATE_FAILED'));
+  }
 };
 
 // This function is needed for the event listeners
@@ -252,11 +283,13 @@ const handleActionClick = ({ action }) => {
   } else if (action === 'pin' || action === 'unpin') {
     togglePin();
   } else if (action === 'send_transcript') {
-    toggleEmailModal();
+    toggleEmailModal(true);
   } else if (action === 'resolve') {
     onCmdResolveConversation();
   } else if (action === 'open') {
     onCmdOpenConversation();
+  } else if (action === 'auto_translate') {
+    toggleAutoTranslate();
   }
 };
 
@@ -264,7 +297,8 @@ emitter.on(CMD_MUTE_CONVERSATION, toggleNotificationsMute);
 emitter.on(CMD_UNMUTE_CONVERSATION, toggleNotificationsMute);
 emitter.on(CMD_PIN_CONVERSATION, togglePin);
 emitter.on(CMD_UNPIN_CONVERSATION, togglePin);
-emitter.on(CMD_SEND_TRANSCRIPT, toggleEmailModal);
+const openEmailModal = () => toggleEmailModal(true);
+emitter.on(CMD_SEND_TRANSCRIPT, openEmailModal);
 emitter.on(CMD_REOPEN_CONVERSATION, onCmdOpenConversation);
 emitter.on(CMD_RESOLVE_CONVERSATION, onCmdResolveConversation);
 
@@ -273,7 +307,7 @@ onUnmounted(() => {
   emitter.off(CMD_UNMUTE_CONVERSATION, toggleNotificationsMute);
   emitter.off(CMD_PIN_CONVERSATION, togglePin);
   emitter.off(CMD_UNPIN_CONVERSATION, togglePin);
-  emitter.off(CMD_SEND_TRANSCRIPT, toggleEmailModal);
+  emitter.off(CMD_SEND_TRANSCRIPT, openEmailModal);
   emitter.off(CMD_REOPEN_CONVERSATION, onCmdOpenConversation);
   emitter.off(CMD_RESOLVE_CONVERSATION, onCmdResolveConversation);
 });
@@ -299,7 +333,16 @@ onUnmounted(() => {
         :menu-sections="actionMenuSections"
         class="mt-1 ltr:right-0 rtl:left-0 top-full"
         @action="handleActionClick"
-      />
+      >
+        <template #trailing-icon="{ item }">
+          <span
+            v-if="item.hint"
+            class="flex-shrink-0 ms-auto ps-4 text-sm text-n-slate-11"
+          >
+            {{ item.hint }}
+          </span>
+        </template>
+      </DropdownMenu>
     </div>
     <ConversationResolveAttributesModal
       ref="resolveAttributesModalRef"

@@ -8,7 +8,8 @@ import Icon from 'next/icon/Icon.vue';
 import { useMessageStatus } from 'dashboard/composables/useMessageStatus';
 import { useMessageContext } from './provider.js';
 
-const exactTimestamp = useExactTimestamp();
+const exactTimestamp = useExactTimestamp({ showSeconds: true });
+
 const {
   status,
   isPrivate,

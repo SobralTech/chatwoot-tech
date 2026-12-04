@@ -34,63 +34,9 @@ module ActionCableListenerKanbanEvents
   end
 end
 
-module ActionCableListenerTypingEvents
-  include Events::Types
-
-  def conversation_typing_on(event)
-    conversation = event.data[:conversation]
-    account = conversation.account
-    user = event.data[:user]
-    tokens = typing_event_listener_tokens(account, conversation, user)
-
-    broadcast(
-      account,
-      tokens,
-      CONVERSATION_TYPING_ON,
-      {
-        conversation: conversation.push_event_data,
-        user: user.push_event_data,
-        is_private: event.data[:is_private] || false
-      }
-    )
-  end
-
-  def conversation_typing_off(event)
-    conversation = event.data[:conversation]
-    account = conversation.account
-    user = event.data[:user]
-    tokens = typing_event_listener_tokens(account, conversation, user)
-
-    broadcast(
-      account,
-      tokens,
-      CONVERSATION_TYPING_OFF,
-      {
-        conversation: conversation.push_event_data,
-        user: user.push_event_data,
-        is_private: event.data[:is_private] || false
-      }
-    )
-  end
-
-  private
-
-  def typing_event_listener_tokens(account, conversation, user)
-    current_user_token = if user.is_a?(Contact)
-                           conversation.contact_inbox.pubsub_token
-                         elsif user.respond_to?(:pubsub_token)
-                           user.pubsub_token
-                         end
-
-    tokens = authorized_user_tokens(account, conversation) + [conversation.contact_inbox.pubsub_token]
-    current_user_token.present? ? tokens - [current_user_token] : tokens
-  end
-end
-
-class ActionCableListener < BaseListener
+class ActionCableListener < BaseListener # rubocop:disable Metrics/ClassLength
   include Events::Types
   include ActionCableListenerKanbanEvents
-  include ActionCableListenerTypingEvents
 
   def notification_created(event)
     notification, account, unread_count, count = extract_notification_and_account(event)
@@ -130,63 +76,39 @@ class ActionCableListener < BaseListener
   end
 
   def message_created(event)
-    message, account = extract_message_and_account(event)
-    conversation = message.conversation
-    tokens = authorized_user_tokens(account, conversation) + contact_tokens(conversation.contact_inbox, message)
-
-    broadcast(account, tokens, MESSAGE_CREATED, message.push_event_data, conversation: conversation)
+    broadcast_message_event(event.data[:message], MESSAGE_CREATED)
   end
 
   def message_updated(event)
-    message, account = extract_message_and_account(event)
-    conversation = message.conversation
-    tokens = authorized_user_tokens(account, conversation) + contact_tokens(conversation.contact_inbox, message)
-
-    data = message.push_event_data.merge(previous_changes: event.data[:previous_changes])
-    broadcast(account, tokens, MESSAGE_UPDATED, data, conversation: conversation)
+    broadcast_message_event(event.data[:message], MESSAGE_UPDATED, previous_changes: event.data[:previous_changes])
   end
 
   def first_reply_created(event)
     message, account = extract_message_and_account(event)
-    conversation = message.conversation
-    tokens = authorized_user_tokens(account, conversation)
 
-    broadcast(account, tokens, FIRST_REPLY_CREATED, message.push_event_data, conversation: conversation)
+    conversation = message.conversation
+
+    broadcast(account, inbox_user_tokens(conversation), FIRST_REPLY_CREATED, message.push_event_data, conversation: conversation)
   end
 
   def conversation_created(event)
-    conversation, account = extract_conversation_and_account(event)
-    tokens = authorized_user_tokens(account, conversation) + contact_inbox_tokens(conversation.contact_inbox)
-
-    broadcast(account, tokens, CONVERSATION_CREATED, conversation.push_event_data, conversation: conversation)
+    broadcast_conversation_event(event.data[:conversation], CONVERSATION_CREATED)
   end
 
   def conversation_bot_handoff(event)
-    conversation, account = extract_conversation_and_account(event)
-    tokens = authorized_user_tokens(account, conversation)
-
-    broadcast(account, tokens, CONVERSATION_BOT_HANDOFF, conversation.push_event_data, conversation: conversation)
+    broadcast_to_inbox_members(event, CONVERSATION_BOT_HANDOFF)
   end
 
   def conversation_read(event)
-    conversation, account = extract_conversation_and_account(event)
-    tokens = authorized_user_tokens(account, conversation)
-
-    broadcast(account, tokens, CONVERSATION_READ, conversation.push_event_data, conversation: conversation)
+    broadcast_to_inbox_members(event, CONVERSATION_READ)
   end
 
   def conversation_status_changed(event)
-    conversation, account = extract_conversation_and_account(event)
-    tokens = authorized_user_tokens(account, conversation) + contact_inbox_tokens(conversation.contact_inbox)
-
-    broadcast(account, tokens, CONVERSATION_STATUS_CHANGED, conversation.push_event_data, conversation: conversation)
+    broadcast_conversation_event(event.data[:conversation], CONVERSATION_STATUS_CHANGED)
   end
 
   def conversation_updated(event)
-    conversation, account = extract_conversation_and_account(event)
-    tokens = authorized_user_tokens(account, conversation) + contact_inbox_tokens(conversation.contact_inbox)
-
-    broadcast(account, tokens, CONVERSATION_UPDATED, conversation.push_event_data, conversation: conversation)
+    broadcast_conversation_event(event.data[:conversation], CONVERSATION_UPDATED)
   end
 
   def conversation_unread_count_changed(event)
@@ -198,31 +120,24 @@ class ActionCableListener < BaseListener
     broadcast(account, tokens, CONVERSATION_UNREAD_COUNT_CHANGED, {})
   end
 
-  def assignee_changed(event)
-    conversation, account = extract_conversation_and_account(event)
-    tokens = authorized_user_tokens(account, conversation)
-    # Model callbacks identify automatic assignment (auto-assignment or automation
-    # rules) by performed_by. The V2 AssignmentService also dispatches an event with
-    # user (the assigned agent, NOT the performer). Neither requires inferring
-    # automation from a missing Current.user.
-    automatic_assignment = [Inbox, AssignmentPolicy, AutomationRule].include?(event.data[:performed_by].class) || event.data[:user].present?
+  def conversation_typing_on(event)
+    broadcast_typing_event(event, CONVERSATION_TYPING_ON)
+  end
 
-    broadcast(account, tokens, ASSIGNEE_CHANGED, conversation.push_event_data.merge(automatic_assignment: automatic_assignment),
-              conversation: conversation)
+  def conversation_typing_off(event)
+    broadcast_typing_event(event, CONVERSATION_TYPING_OFF)
+  end
+
+  def assignee_changed(event)
+    broadcast_to_inbox_members(event, ASSIGNEE_CHANGED, automatic_assignment: automatic_assignment?(event))
   end
 
   def team_changed(event)
-    conversation, account = extract_conversation_and_account(event)
-    tokens = authorized_user_tokens(account, conversation)
-
-    broadcast(account, tokens, TEAM_CHANGED, conversation.push_event_data, conversation: conversation)
+    broadcast_to_inbox_members(event, TEAM_CHANGED)
   end
 
   def conversation_contact_changed(event)
-    conversation, account = extract_conversation_and_account(event)
-    tokens = authorized_user_tokens(account, conversation)
-
-    broadcast(account, tokens, CONVERSATION_CONTACT_CHANGED, conversation.push_event_data, conversation: conversation)
+    broadcast_to_inbox_members(event, CONVERSATION_CONTACT_CHANGED)
   end
 
   def contact_created(event)
@@ -265,16 +180,64 @@ class ActionCableListener < BaseListener
 
   private
 
-  def user_tokens(account, agents)
-    agent_tokens = agents.pluck(:pubsub_token)
-    admin_tokens = account.administrators.pluck(:pubsub_token)
-    (agent_tokens + admin_tokens).uniq
+  def broadcast_to_inbox_members(event, event_name, **metadata)
+    conversation, account = extract_conversation_and_account(event)
+
+    broadcast(account, inbox_user_tokens(conversation), event_name, conversation.push_event_data.merge(metadata), conversation: conversation)
+  end
+
+  # Model callbacks identify automatic assignment (auto-assignment or automation
+  # rules) by performed_by. The V2 AssignmentService also dispatches an event with
+  # user (the assigned agent, NOT the performer). Neither requires inferring
+  # automation from a missing Current.user.
+  def automatic_assignment?(event)
+    [Inbox, AssignmentPolicy, AutomationRule].include?(event.data[:performed_by].class) || event.data[:user].present?
+  end
+
+  def broadcast_message_event(message, event_name, **extra)
+    conversation = message.conversation
+    widget_inboxes, client_inboxes = message_contact_inboxes(conversation, message).partition { |contact_inbox| contact_inbox.inbox.web_widget? }
+    data = message.push_event_data.merge(extra)
+
+    broadcast(conversation.account, inbox_user_tokens(conversation) + contact_tokens(client_inboxes), event_name, data,
+              contact: { tokens: contact_tokens(widget_inboxes), data: message.widget_push_event_data(data) }, conversation: conversation)
+  end
+
+  def broadcast_conversation_event(conversation, event_name)
+    contact_inboxes = session_contact_inboxes(conversation.contact_inbox)
+    # The web widget has no handler for conversation.updated
+    contact_inboxes = contact_inboxes.reject { |contact_inbox| contact_inbox.inbox.web_widget? } if event_name == CONVERSATION_UPDATED
+
+    broadcast(conversation.account, inbox_user_tokens(conversation), event_name, conversation.push_event_data,
+              contact: { tokens: contact_tokens(contact_inboxes), data: conversation.widget_push_event_data }, conversation: conversation)
+  end
+
+  def broadcast_typing_event(event, event_name)
+    conversation = event.data[:conversation]
+    user = event.data[:user]
+    data = { conversation: conversation.push_event_data, user: user.push_event_data, is_private: event.data[:is_private] || false }
+
+    broadcast(conversation.account, typing_user_tokens(conversation, user), event_name, data,
+              contact: { tokens: contact_tokens(typing_contact_inboxes(conversation, user)),
+                         data: data.merge(conversation: conversation.widget_push_event_data) },
+              conversation: conversation)
+  end
+
+  def contact_tokens(contact_inboxes)
+    contact_inboxes.filter_map(&:pubsub_token)
+  end
+
+  # Agents who may see the conversation: inbox membership alone is not enough once a
+  # conversation restricts its access (access_mode), so every event goes through ConversationPolicy.
+  def inbox_user_tokens(conversation)
+    authorized_user_tokens(conversation.account, conversation)
   end
 
   def authorized_user_tokens(account, conversation)
     batch_context = ConversationPolicy::BatchContext.new(account, conversation)
 
-    account.users.filter_map do |user|
+    # Queried, not account.users, which may be a stale loaded association
+    User.where(id: account.account_users.select(:user_id)).filter_map do |user|
       user_context = {
         user: user, account: account, account_user: batch_context.account_user_for(user.id), batch_context: batch_context
       }
@@ -282,29 +245,54 @@ class ActionCableListener < BaseListener
     end
   end
 
-  def contact_tokens(contact_inbox, message)
-    return [] if message.private?
-    return [] if message.activity?
-    return [] if contact_inbox.nil?
-
-    contact_inbox_tokens(contact_inbox)
+  # Whoever is typing does not get their own typing event
+  def typing_user_tokens(conversation, user)
+    tokens = inbox_user_tokens(conversation)
+    user.respond_to?(:pubsub_token) ? tokens - [user.pubsub_token] : tokens
   end
 
-  def contact_inbox_tokens(contact_inbox)
-    contact = contact_inbox.contact
-
-    contact_inbox.hmac_verified? ? contact.contact_inboxes.where(hmac_verified: true).filter_map(&:pubsub_token) : [contact_inbox.pubsub_token]
+  def typing_contact_inboxes(conversation, user)
+    user.is_a?(Contact) ? [] : [conversation.contact_inbox]
   end
 
-  def broadcast(account, tokens, event_name, data, conversation: nil)
-    return if tokens.blank?
+  def user_tokens(account, agents)
+    agent_tokens = agents.pluck(:pubsub_token)
+    admin_tokens = account.administrators.pluck(:pubsub_token)
+    (agent_tokens + admin_tokens).uniq
+  end
 
+  def message_contact_inboxes(conversation, message)
+    return [] if message.private? || message.activity? || conversation.contact_inbox.nil?
+
+    session_contact_inboxes(conversation.contact_inbox)
+  end
+
+  # A verified session also reaches the contact's other verified sessions, in any inbox that still exists
+  def session_contact_inboxes(contact_inbox)
+    return [contact_inbox] unless contact_inbox.hmac_verified?
+
+    contact_inbox.contact.contact_inboxes.where(hmac_verified: true).where.associated(:inbox).includes(:inbox).to_a
+  end
+
+  # contact: { tokens:, data: } sends contact sessions their payload in the same job.
+  # conversation: lets the job re-check each agent's access when it runs.
+  def broadcast(account, tokens, event_name, data, contact: {}, conversation: nil) # rubocop:disable Metrics/ParameterLists
+    contact_members = contact[:tokens].to_a
+    return if tokens.blank? && contact_members.blank?
+
+    contact_options = {}
+    contact_options = { widget_members: contact_members.uniq, widget_data: broadcast_payload(account, contact[:data]) } if contact_members.present?
+    args = [tokens.uniq, event_name, broadcast_payload(account, data)]
+    args << conversation.id if conversation
+    ::ActionCableBroadcastJob.perform_later(*args, **contact_options)
+  end
+
+  def broadcast_payload(account, data)
     payload = data.merge(account_id: account.id)
     # So the frondend knows who performed the action.
     # Useful in cases like conversation assignment for generating a notification with assigner name.
     payload[:performer] = Current.user&.push_event_data if Current.user.present?
-
-    ::ActionCableBroadcastJob.perform_later(tokens.uniq, event_name, payload, conversation&.id)
+    payload
   end
 end
 
