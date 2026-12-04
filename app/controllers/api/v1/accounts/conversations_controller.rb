@@ -12,7 +12,7 @@ class Api::V1::Accounts::ConversationsController < Api::V1::Accounts::BaseContro
 
   def index
     result = conversation_finder.perform
-    @conversations = result[:conversations]
+    @conversations = Conversations::MessageSummaryLoader.new(result[:conversations]).perform
     @conversations_count = result[:count]
     prepare_conversation_serialization_data
   end
@@ -24,7 +24,7 @@ class Api::V1::Accounts::ConversationsController < Api::V1::Accounts::BaseContro
 
   def search
     result = conversation_finder.perform
-    @conversations = result[:conversations]
+    @conversations = Conversations::MessageSummaryLoader.new(result[:conversations]).perform
     @conversations_count = result[:count]
     prepare_conversation_serialization_data
   end
@@ -53,7 +53,7 @@ class Api::V1::Accounts::ConversationsController < Api::V1::Accounts::BaseContro
 
   def filter
     result = ::Conversations::FilterService.new(params.permit!, current_user, current_account).perform
-    @conversations = result[:conversations]
+    @conversations = Conversations::MessageSummaryLoader.new(result[:conversations]).perform
     @conversations_count = result[:count]
     prepare_conversation_serialization_data
   rescue CustomExceptions::CustomFilter::InvalidAttribute,
@@ -172,7 +172,7 @@ class Api::V1::Accounts::ConversationsController < Api::V1::Accounts::BaseContro
   private
 
   def prepare_conversation_serialization_data
-    @conversation_serialization_data = Conversations::SerializationData.new(conversations: @conversations).call
+    Conversations::SerializationData.new(conversations: @conversations).call
   end
 
   def permitted_update_params
