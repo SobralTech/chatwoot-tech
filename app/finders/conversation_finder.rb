@@ -1,4 +1,4 @@
-class ConversationFinder # rubocop:disable Metrics/ClassLength
+class ConversationFinder
   attr_reader :current_user, :current_account, :params
 
   DEFAULT_STATUS = 'open'.freeze
@@ -16,8 +16,7 @@ class ConversationFinder # rubocop:disable Metrics/ClassLength
 
   def initialize(current_user, params)
     @current_user = current_user
-    @current_account = current_user.account
-    @is_admin = current_account.account_users.find_by(user_id: current_user.id)&.administrator?
+    @current_account = Current.account
     @params = params
   end
 
@@ -88,7 +87,6 @@ class ConversationFinder # rubocop:disable Metrics/ClassLength
   end
 
   def set_up
-    set_inboxes
     set_team
     set_assignee_type
 
@@ -98,14 +96,6 @@ class ConversationFinder # rubocop:disable Metrics/ClassLength
     filter_by_labels
     filter_by_query
     filter_by_source_id
-  end
-
-  def set_inboxes
-    @inbox_ids = if params[:inbox_id]
-                   @current_user.assigned_inboxes.where(id: params[:inbox_id])
-                 else
-                   @current_user.assigned_inboxes.pluck(:id)
-                 end
   end
 
   def set_assignee_type
@@ -121,7 +111,8 @@ class ConversationFinder # rubocop:disable Metrics/ClassLength
 
     return unless params[:inbox_id]
 
-    @conversations = @conversations.where(inbox_id: @inbox_ids)
+    inbox_ids = @current_user.assigned_inboxes.where(id: params[:inbox_id]).pluck(:id)
+    @conversations = @conversations.where(inbox_id: inbox_ids)
   end
 
   def find_all_conversations
@@ -237,7 +228,7 @@ class ConversationFinder # rubocop:disable Metrics/ClassLength
 
   def conversations
     drop_distinct_for_ordering
-    @conversations = Conversations::SortService.apply(conversations_base_query.pinned_first, params[:sort_by])
+    @conversations = Conversations::SortService.apply(conversations_base_query.pinned_first, params[:sort_by], account: current_account)
 
     if params[:updated_within].present?
       @conversations.where('conversations.updated_at > ?', Time.zone.now - params[:updated_within].to_i.seconds)

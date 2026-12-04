@@ -63,7 +63,7 @@ class Notification < ApplicationRecord
     'sla_missed_resolution' => 'notifications.notification_title.sla_missed_resolution'
   }.freeze
 
-  enum notification_type: NOTIFICATION_TYPES
+  enum :notification_type, NOTIFICATION_TYPES
 
   before_create :set_last_activity_at
   after_create_commit :process_notification_delivery, :dispatch_create_event

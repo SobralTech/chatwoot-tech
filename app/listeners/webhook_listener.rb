@@ -87,6 +87,29 @@ class WebhookListener < BaseListener
     end
   end
 
+  def article_created(event)
+    article, account = extract_article_and_account(event)
+    deliver_account_webhooks(account, 'article_created') { article.webhook_data.merge(event: 'article_created') }
+  end
+
+  def article_updated(event)
+    article, account = extract_article_and_account(event)
+    changed_attributes = extract_changed_attributes(event)
+    return if changed_attributes.blank?
+
+    deliver_account_webhooks(account, 'article_updated') do
+      article.webhook_data.merge(event: 'article_updated', changed_attributes: changed_attributes)
+    end
+  end
+
+  def article_deleted(event)
+    article_data = event.data[:article_data]
+    account = Account.find_by(id: article_data.dig(:account, :id))
+    return if account.nil?
+
+    deliver_account_webhooks(account, 'article_deleted') { article_data.merge(event: 'article_deleted') }
+  end
+
   def conversation_typing_on(event)
     handle_typing_status(__method__.to_s, event)
   end

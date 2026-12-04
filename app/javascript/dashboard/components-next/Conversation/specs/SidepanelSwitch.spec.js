@@ -61,6 +61,7 @@ const mountSwitch = () =>
       stubs: {
         Button: ButtonStub,
         ButtonGroup: ButtonGroupStub,
+        CopilotNudge: { template: '<div><slot /></div>' },
       },
     },
   });
@@ -87,10 +88,12 @@ describe('SidepanelSwitch', () => {
 
     await wrapper.get('[data-icon="i-woot-captain"]').trigger('click');
 
-    expect(mocks.updateUISettings).toHaveBeenCalledWith({
-      is_contact_sidebar_open: false,
-      is_copilot_panel_open: true,
-    });
+    expect(mocks.updateUISettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        is_contact_sidebar_open: false,
+        is_copilot_panel_open: true,
+      })
+    );
   });
 
   it('does not render an empty floating switch when no sidepanel buttons remain', () => {

@@ -44,7 +44,7 @@ class ConversationAssistantMessage < ApplicationRecord
   belongs_to :user
   belongs_to :sent_message, class_name: 'Message', optional: true
 
-  enum status: { pending: 0, completed: 1, failed: 2, sent_to_customer: 3 }
+  enum :status, { pending: 0, completed: 1, failed: 2, sent_to_customer: 3 }
 
   validates :question, presence: true, length: { maximum: QUESTION_MAX_LENGTH }
   validates :suggested_reply, length: { maximum: SUGGESTED_REPLY_MAX_LENGTH }, allow_blank: true
