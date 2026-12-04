@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>PROTÓTIPO — Painéis divididos (UX)</title>
+<!--
+  PROTÓTIPO DESCARTÁVEL — ticket "Protótipo de UX dos painéis divididos" (mapa #13).
+  Pergunta: como ficam indicador de foco, cabeçalho com fechar, divisores, menu "Abrir ao lado/embaixo"
+  (inclusive desabilitado) e painel de contato acompanhando o foco?
+  Três variantes via ?variant=A|B|C. Standalone porque o store ainda não suporta várias conversas abertas.
+  Mínimo por painel no protótipo: 360px largura / 220px altura (valores reais: ticket de tamanho mínimo).
+-->
+<style>
+*{box-sizing:border-box}body{margin:0;font:13px/1.4 Inter,system-ui,sans-serif;color:#1f2d3d;background:#f6f7f9;height:100vh;display:flex;overflow:hidden}
+.nav{width:56px;background:#fff;border-right:1px solid #e4e7eb;display:flex;flex-direction:column;align-items:center;padding-top:12px;gap:14px}
+.nav i{width:28px;height:28px;border-radius:8px;background:#eef1f5;display:block}.nav i.on{background:#1f93ff}
+.list{width:300px;background:#fff;border-right:1px solid #e4e7eb;display:flex;flex-direction:column}
+.list h3{margin:0;padding:14px 16px;font-size:15px;border-bottom:1px solid #eef0f3}
+.item{padding:10px 16px;border-bottom:1px solid #f1f3f5;cursor:pointer;display:flex;gap:10px;position:relative}
+.item:hover{background:#f6f9fc}.item.open{background:#eef6ff}.item .av{width:32px;height:32px;border-radius:50%;flex:none;color:#fff;display:grid;place-items:center;font-weight:600}
+.item b{display:block}.item small{color:#6b7a8c}.item .badge{position:absolute;right:12px;top:10px;font-size:10px;padding:1px 6px;border-radius:9px;background:#dbeafe;color:#1d4ed8}
+.item .badge.f{background:#1f93ff;color:#fff}
+.area{flex:1;display:flex;min-width:0}
+.work{flex:1;position:relative;min-width:0;display:flex}
+.split{display:flex;flex:1;min-width:0;min-height:0}.split.v{flex-direction:column}
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0;background:#fff;position:relative;overflow:hidden}
+.msgs{flex:1;overflow:auto;padding:14px;background:#f6f7f9;display:flex;flex-direction:column;gap:8px}
+.m{max-width:70%;padding:7px 11px;border-radius:10px;background:#fff;border:1px solid #e8ebef}.m.out{align-self:flex-end;background:#1f93ff;color:#fff;border:0}
+.reply{border-top:1px solid #e4e7eb;padding:8px 12px;background:#fff}.reply div{border:1px solid #dfe3e8;border-radius:8px;padding:8px;color:#9aa5b1;min-height:44px}
+.hdr{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #e4e7eb;background:#fff}
+.hdr .av{width:26px;height:26px;border-radius:50%;color:#fff;display:grid;place-items:center;font-size:11px;font-weight:600}
+.hdr .t{flex:1;min-width:0}.hdr .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hdr .t small{color:#6b7a8c}
+.btn{border:0;background:none;cursor:pointer;padding:4px 7px;border-radius:6px;color:#52606d;font-size:13px}.btn:hover{background:#eef1f5}
+.btn.pri{background:#1f93ff;color:#fff}
+.gut{flex:none;background:#e4e7eb;position:relative;z-index:2}.split.h>.gut{width:1px;cursor:col-resize}.split.v>.gut{height:1px;cursor:row-resize}
+.gut::after{content:"";position:absolute;inset:-4px}.gut:hover,.gut.drag{background:#1f93ff}
+.contact{width:280px;flex:none;background:#fff;border-left:1px solid #e4e7eb;padding:16px;overflow:auto}
+.contact .big{width:56px;height:56px;border-radius:50%;color:#fff;display:grid;place-items:center;font-size:20px;font-weight:600;margin-bottom:8px}
+.contact dl{margin:12px 0 0}.contact dt{color:#6b7a8c;font-size:11px;margin-top:8px}.contact dd{margin:0}
+.ctx{position:fixed;background:#fff;border:1px solid #e4e7eb;border-radius:8px;box-shadow:0 8px 24px #0002;padding:4px;width:230px;z-index:50}
+.ctx div{padding:7px 10px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between}.ctx div:hover{background:#f1f5f9}
+.ctx div.dis{color:#b0b9c4;cursor:not-allowed}.ctx div.dis:hover{background:none}.ctx hr{border:0;border-top:1px solid #eef0f3;margin:4px 0}
+.ctx small{color:#9aa5b1;font-size:11px}.ctx .why{display:block;font-size:11px;color:#c2410c;padding:0 10px 6px}
+.empty{flex:1;display:grid;place-items:center;color:#9aa5b1}
+/* ===== Variant A: cabeçalho fino estilo editor, faixa colorida no foco ===== */
+.vA .pane .hdr{padding:5px 10px;background:#f8fafc}.vA .pane.focus .hdr{background:#fff;box-shadow:inset 0 2px 0 #1f93ff}
+.vA .pane:not(.focus) .hdr .t b{color:#6b7a8c;font-weight:500}
+/* ===== Variant B: cabeçalho da conversa normal; painéis sem foco esmaecidos + anel ===== */
+.vB .pane:not(.focus) .msgs,.vB .pane:not(.focus) .reply{opacity:.55;filter:saturate(.6)}
+.vB .pane.focus::after{content:"";position:absolute;inset:0;border:2px solid #1f93ff;pointer-events:none;border-radius:2px}
+.vB .gut{background:#f1f3f5}.vB .split.h>.gut{width:8px}.vB .split.v>.gut{height:8px}
+.vB .gut::before{content:"⋮";position:absolute;inset:0;display:grid;place-items:center;color:#9aa5b1;font-size:12px}.vB .split.v>.gut::before{content:"⋯"}
+/* ===== Variant C: sem cabeçalho extra; barra lateral no foco; fechar no hover; contato dentro do painel focado ===== */
+.vC .pane{border-left:3px solid transparent}.vC .pane.focus{border-left-color:#1f93ff}
+.vC .pane .close{opacity:0;transition:.15s}.vC .pane:hover .close{opacity:1}
+.vC .pane .chip{font-size:10px;background:#1f93ff;color:#fff;border-radius:9px;padding:1px 7px}
+.vC .pane .body{display:flex;flex:1;min-height:0}.vC .pane .body>.col{flex:1;display:flex;flex-direction:column;min-width:0}
+.vC .pane .contact{width:240px}
+#bar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;border-radius:999px;padding:6px 8px;display:flex;align-items:center;gap:8px;box-shadow:0 6px 20px #0005;z-index:99;font:12px system-ui}
+#bar button{background:#374151;color:#fff;border:0;border-radius:50%;width:26px;height:26px;cursor:pointer}
+#state{position:fixed;right:12px;bottom:60px;background:#111827e6;color:#d1fae5;font:11px/1.3 monospace;padding:8px;border-radius:8px;max-width:340px;max-height:40vh;overflow:auto;white-space:pre;z-index:98;display:none}
+</style>
+</head>
+<body>
+<nav class="nav"><i class="on"></i><i></i><i></i><i></i></nav>
+<aside class="list"><h3>Conversas <small style="color:#9aa5b1;font-weight:400">(botão direito → abrir ao lado)</small></h3><div id="list"></div></aside>
+<main class="area"><div class="work" id="work"></div><aside class="contact" id="contact"></aside></main>
+<div id="bar"><button id="prev">←</button><span id="lbl"></span><button id="next">→</button><button id="st" title="mostrar estado" style="border-radius:8px;width:auto;padding:0 8px">estado</button></div>
+<pre id="state"></pre>
+<script>
+const MIN_W=360, MIN_H=220;
+const VARIANTS={A:'Cabeçalho fino (editor)',B:'Esmaecer + anel',C:'Barra lateral + contato no painel'};
+const colors=['#f97316','#8b5cf6','#10b981','#ef4444','#0ea5e9','#eab308','#ec4899'];
+const convs=['Maria Souza','João Lima','Ana Pereira','Loja Centro','Carlos Dias','Beatriz Rocha','Pedro Alves'].map((n,i)=>({id:100+i,name:n,inbox:['WhatsApp','Instagram','E-mail'][i%3],color:colors[i],
+  msgs:[['in','Olá, meu pedido #'+(4400+i)+' não chegou'],['out','Oi '+n.split(' ')[0]+'! Vou verificar.'],['in','Obrigado, aguardo.']]}));
+let variant=new URLSearchParams(location.search).get('variant')||'A';
+let uid=1; const P=c=>({type:'pane',id:'p'+uid++,conv:c});
+let root=P(100), focused=root.id, ctx=null;
+
+function find(n,id,parent=null){ if(n.id===id) return {n,parent}; if(n.type==='split') for(const c of n.children){const r=find(c,id,n); if(r) return r;} return null;}
+function panes(n,a=[]){ n.type==='pane'?a.push(n):n.children.forEach(c=>panes(c,a)); return a;}
+function el(id){return document.querySelector('[data-id="'+id+'"]');}
+function canSplit(orient){ const e=el(focused); if(!e) return true; const r=e.getBoundingClientRect();
+  return orient==='h' ? r.width/2>=MIN_W : r.height/2>=MIN_H; }
+function openConv(cid,orient){
+  const open=panes(root).find(p=>p.conv===cid); if(open){focused=open.id; return render();}
+  const {n,parent}=find(root,focused);
+  if(!orient){ n.conv=cid; return render(); }
+  const np=P(cid);
+  if(parent && parent.orient===orient){ const i=parent.children.indexOf(n); const s=parent.sizes[i]/2;
+    parent.children.splice(i+1,0,np); parent.sizes.splice(i,1,s,s); }
+  else { const sp={type:'split',id:'s'+uid++,orient,children:[{...n},np],sizes:[.5,.5]};
+    if(parent){parent.children[parent.children.indexOf(n)]=sp;} else root=sp;
+    if(!parent) {} }
+  focused=np.id; render();
+}
+function closePane(id){
+  const {n,parent}=find(root,id); if(!parent){ n.conv=null; return render(); }
+  const i=parent.children.indexOf(n); const heir=i>0?i-1:1; parent.sizes[heir]+=parent.sizes[i];
+  parent.children.splice(i,1); parent.sizes.splice(i,1);
+  if(focused===id) focused=panes(parent.children[i>0?i-1:0])[0].id;
+  if(parent.children.length===1){ const only=parent.children[0]; const g=find(root,parent.id).parent;
+    if(g) g.children[g.children.indexOf(parent)]=only; else root=only; }
+  render();
+}
+function conv(id){return convs.find(c=>c.id===id);}
+function paneHTML(p){
+  const c=conv(p.conv), f=p.id===focused, multi=root.type==='split';
+  if(!c) return `<div class="pane ${f?'focus':''}" data-id="${p.id}"><div class="empty">Selecione uma conversa</div></div>`;
+  const av=`<div class="av" style="background:${c.color}">${c.name[0]}</div>`;
+  const msgs=`<div class="msgs">${c.msgs.map(([d,t])=>`<div class="m ${d}">${t}</div>`).join('')}</div><div class="reply"><div>Responder para ${c.name.split(' ')[0]}… (Shift+Enter)</div></div>`;
+  const close=multi?`<button class="btn close" title="Fechar painel" onclick="event.stopPropagation();closePane('${p.id}')">✕</button>`:'';
+  if(variant==='A') return `<div class="pane ${f?'focus':''}" data-id="${p.id}"><div class="hdr">${av}<div class="t"><b>${c.name}</b></div><small style="color:#9aa5b1">${c.inbox}</small>${close}</div>
+    ${f||!multi?'':''}<div class="hdr" style="border-top:0"><div class="t"><small>#${c.id} · aberta</small></div><button class="btn">Atribuir</button><button class="btn pri">Resolver</button></div>${msgs}</div>`;
+  if(variant==='B') return `<div class="pane ${f?'focus':''}" data-id="${p.id}"><div class="hdr">${av}<div class="t"><b>${c.name}</b><small>${c.inbox} · #${c.id}</small></div><button class="btn">Atribuir</button><button class="btn pri">Resolver</button>${close}</div>${msgs}</div>`;
+  return `<div class="pane ${f?'focus':''}" data-id="${p.id}"><div class="hdr">${av}<div class="t"><b>${c.name} ${f&&multi?'<span class="chip">em foco</span>':''}</b><small>${c.inbox} · #${c.id}</small></div><button class="btn">Atribuir</button><button class="btn pri">Resolver</button>${close}</div>
+    <div class="body"><div class="col">${msgs}</div>${f?contactHTML(c):''}</div></div>`;
+}
+function nodeHTML(n){
+  if(n.type==='pane') return paneHTML(n);
+  return `<div class="split ${n.orient}" data-split="${n.id}">${n.children.map((c,i)=>`<div class="cell" style="flex:${n.sizes[i]} 1 0;display:flex;min-width:0;min-height:0">${nodeHTML(c)}</div>${i<n.children.length-1?`<div class="gut" data-split="${n.id}" data-i="${i}"></div>`:''}`).join('')}</div>`;
+}
+function contactHTML(c){ return `<aside class="contact"><div class="big" style="background:${c.color}">${c.name[0]}</div><b style="font-size:15px">${c.name}</b><div style="color:#6b7a8c">${c.inbox}</div>
+  <dl><dt>Telefone</dt><dd>+55 85 9${c.id}0-1234</dd><dt>Último pedido</dt><dd>#${4400+c.id-100}</dd><dt>Etiquetas</dt><dd>cliente, ${c.inbox.toLowerCase()}</dd></dl></aside>`;}
+function render(){
+  document.body.className='v'+variant;
+  const work=document.getElementById('work'); work.innerHTML=nodeHTML(root);
+  work.querySelectorAll('.cell>.pane').forEach(e=>e.style.flex='1');
+  if(root.type==='pane') work.firstElementChild.style.flex='1';
+  work.querySelectorAll('.pane').forEach(e=>e.onmousedown=()=>{ if(focused!==e.dataset.id){focused=e.dataset.id;render();}});
+  const fc=conv(find(root,focused)?.n.conv);
+  const ct=document.getElementById('contact'); ct.style.display=variant==='C'||!fc?'none':''; ct.innerHTML=fc?contactHTML(fc).replace(/^<aside class="contact">|<\/aside>$/g,''):'';
+  const open=panes(root);
+  document.getElementById('list').innerHTML=convs.map(c=>{const p=open.find(x=>x.conv===c.id);
+    return `<div class="item ${p?'open':''}" data-c="${c.id}"><div class="av" style="background:${c.color}">${c.name[0]}</div><div><b>${c.name}</b><small>${c.msgs[0][1]}</small></div>${p&&root.type==='split'?`<span class="badge ${p.id===focused?'f':''}">${p.id===focused?'em foco':'aberta'}</span>`:''}</div>`}).join('');
+  document.querySelectorAll('.item').forEach(e=>{const id=+e.dataset.c; e.onclick=()=>openConv(id); e.oncontextmenu=ev=>{ev.preventDefault();showCtx(id,ev.clientX,ev.clientY);};});
+  document.querySelectorAll('.gut').forEach(g=>g.onmousedown=startDrag);
+  document.getElementById('lbl').textContent=variant+' ('+VARIANTS[variant]+')';
+  document.getElementById('state').textContent=JSON.stringify({variant,focused,tree:root},null,1);
+}
+function showCtx(cid,x,y){
+  hideCtx(); const isOpen=panes(root).some(p=>p.conv===cid);
+  const h=canSplit('h'), v=canSplit('v');
+  const item=(lbl,ok,o,why)=>ok&&!isOpen?`<div onclick="openConv(${cid},'${o}');hideCtx()">${lbl}<small>${o==='h'?'⇥':'⤓'}</small></div>`
+    :`<div class="dis" title="${isOpen?'Já aberta: clique para focar':why}">${lbl}</div>${isOpen?'':`<span class="why">${why}</span>`}`;
+  ctx=document.createElement('div'); ctx.className='ctx'; ctx.style.left=x+'px'; ctx.style.top=y+'px';
+  ctx.innerHTML=`<div onclick="openConv(${cid});hideCtx()">${isOpen?'Focar painel':'Abrir'}</div>`+
+    item('Abrir ao lado',h,'h','Painel em foco estreito demais (mín. '+MIN_W+'px)')+item('Abrir embaixo',v,'v','Painel em foco baixo demais (mín. '+MIN_H+'px)')+
+    `<hr><div>Marcar como não lida</div><div>Atribuir agente ▸</div><div>Adicionar etiqueta ▸</div>`;
+  document.body.appendChild(ctx);
+}
+function hideCtx(){ctx&&ctx.remove();ctx=null;}
+addEventListener('mousedown',e=>{if(ctx&&!ctx.contains(e.target))hideCtx();},true);
+function startDrag(e){
+  e.preventDefault(); const g=e.target; g.classList.add('drag'); const s=find(root,g.dataset.split).n, i=+g.dataset.i;
+  const box=document.querySelector('.split[data-split="'+s.id+'"]').getBoundingClientRect(); const horiz=s.orient==='h';
+  const total=horiz?box.width:box.height, min=(horiz?MIN_W:MIN_H)/total; const start=horiz?e.clientX:e.clientY, a0=s.sizes[i], b0=s.sizes[i+1];
+  const mv=ev=>{ let d=((horiz?ev.clientX:ev.clientY)-start)/total; d=Math.max(min-a0,Math.min(b0-min,d)); s.sizes[i]=a0+d; s.sizes[i+1]=b0-d; render(); document.querySelectorAll('.gut')[0]; };
+  const up=()=>{removeEventListener('mousemove',mv);removeEventListener('mouseup',up);render();};
+  addEventListener('mousemove',mv); addEventListener('mouseup',up);
+}
+function go(d){const k=Object.keys(VARIANTS);variant=k[(k.indexOf(variant)+d+k.length)%k.length];history.replaceState(null,'','?variant='+variant);render();}
+prev.onclick=()=>go(-1); next.onclick=()=>go(1); st.onclick=()=>{const s=document.getElementById('state');s.style.display=s.style.display==='block'?'none':'block';};
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea,[contenteditable]'))return; if(e.key==='ArrowLeft')go(-1); if(e.key==='ArrowRight')go(1); if(e.key==='Escape')hideCtx();});
+// estado inicial interessante: 3 painéis
+openConv(101,'h'); focused=panes(root)[0].id; openConv(102,'v'); focused=panes(root)[0].id; render();
+</script>
+</body>
+</html>
