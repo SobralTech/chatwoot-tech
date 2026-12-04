@@ -26,8 +26,13 @@ vi.mock('dashboard/composables', () => ({
 }));
 
 const DropdownMenuStub = {
-  props: { menuItems: { type: Array, default: () => [] } },
+  props: { menuSections: { type: Array, default: () => [] } },
   emits: ['action'],
+  computed: {
+    menuItems() {
+      return this.menuSections.flatMap(section => section.items);
+    },
+  },
   template: `
     <div>
       <button
@@ -63,7 +68,7 @@ const mountMoreActions = ({ autoTranslate, setAutoTranslate = vi.fn() }) => {
       mocks: { $t: key => key },
       directives: { onClickaway: {}, tooltip: {} },
       stubs: {
-        ResolveAction: true,
+        ConversationResolveAttributesModal: true,
         EmailTranscriptModal: true,
         ButtonV4: { template: '<button data-more />' },
         DropdownMenu: DropdownMenuStub,
